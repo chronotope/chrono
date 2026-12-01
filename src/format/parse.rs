@@ -373,7 +373,7 @@ where
                 s = s.trim_start();
             }
 
-            Item::Numeric(ref spec, ref _pad) => {
+            Item::Numeric(ref spec, ref pad) => {
                 use super::Numeric::*;
                 type Setter = fn(&mut Parsed, i64) -> ParseResult<()>;
 
@@ -404,6 +404,20 @@ where
                     Internal(ref int) => match int._dummy {},
                 };
 
+                // For a space-padded field the padding is part of the field,
+                // so leading spaces count towards the field width. Without
+                // this, `%_H` in `%_H%M` would greedily consume the minutes:
+                // parsing ` 731` read hour 73 (out of range) instead of
+                // hour 7 followed by minute 31. Spaces beyond `width - 1`
+                // are still treated as separators and dropped, so inputs
+                // with extra leading whitespace keep parsing as before.
+                let mut max_digits = width;
+                if *pad == Pad::Space {
+                    let spaces = s.len() - s.trim_start_matches(' ').len();
+                    let padding = spaces.min(width.saturating_sub(1));
+                    max_digits = width - padding;
+                    s = &s[spaces..];
+                }
                 s = s.trim_start();
                 let v = if signed {
                     if s.starts_with('-') {
@@ -413,10 +427,10 @@ where
                         try_consume!(scan::number(&s[1..], 1, usize::MAX))
                     } else {
                         // if there is no explicit sign, we respect the original `width`
-                        try_consume!(scan::number(s, 1, width))
+                        try_consume!(scan::number(s, 1, max_digits))
                     }
                 } else {
-                    try_consume!(scan::number(s, 1, width))
+                    try_consume!(scan::number(s, 1, max_digits))
                 };
                 set(parsed, v)?;
             }
@@ -903,6 +917,44 @@ mod tests {
             &[num(Hour), num(Minute), num(Second), num(Nanosecond), num(Timestamp)],
             parsed!(hour_div_12: 1, hour_mod_12: 11, minute: 45, second: 6, nanosecond: 78_901_234, timestamp: 567_890_123),
         );
+    }
+
+    #[test]
+    fn test_parse_space_padded_numeric() {
+        use crate::format::Item::Literal;
+        use crate::format::Item::Space;
+        use crate::format::Numeric::*;
+
+        // A space-padded field is `width` characters wide including its
+        // padding, so the padding must not be trimmed away and the digits
+        // after it must not be swallowed by the field (#1734).
+        check(
+            " 731",
+            &[nums(Hour), nums(Minute)],
+            parsed!(hour_div_12: 0, hour_mod_12: 7, minute: 31),
+        );
+        check(" 123", &[nums(Day), nums(Hour)], parsed!(day: 1, hour_div_12: 1, hour_mod_12: 11));
+        check(" 7", &[nums(Hour)], parsed!(hour_div_12: 0, hour_mod_12: 7));
+        check("07", &[nums(Hour)], parsed!(hour_div_12: 0, hour_mod_12: 7));
+        check("  7", &[nums(Hour)], parsed!(hour_div_12: 0, hour_mod_12: 7));
+        check(
+            "0731",
+            &[nums(Hour), nums(Minute)],
+            parsed!(hour_div_12: 0, hour_mod_12: 7, minute: 31),
+        );
+        check(
+            " 7:31",
+            &[nums(Hour), Literal(":"), nums(Minute)],
+            parsed!(hour_div_12: 0, hour_mod_12: 7, minute: 31),
+        );
+        check(" 3  4", &[nums(Day), Space(" "), nums(Month)], parsed!(day: 3, month: 4));
+        // The leading space of a space-padded year counts towards its
+        // width, so ` 2026` reads year 202 (and leaves `6` unconsumed).
+        check(" 202", &[nums(Year)], parsed!(year: 202));
+        check(" 999", &[nums(Year)], parsed!(year: 999));
+        check("2026", &[nums(Year)], parsed!(year: 2026));
+        // Zero-padded fields are untouched: they still read greedily.
+        check("731", &[num0(Hour), num0(Minute)], Err(OUT_OF_RANGE));
     }
 
     #[test]
