@@ -986,4 +986,37 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_v2_file_with_year_round_dst_footer() -> Result<(), Error> {
+        // Minimal data block: one time type (+00:00) and no transitions.
+        fn data_block(version: u8) -> Vec<u8> {
+            let mut data = Vec::new();
+            data.extend_from_slice(b"TZif");
+            data.push(version);
+            data.extend_from_slice(&[0u8; 15]); // reserved
+            data.extend_from_slice(&[0u8; 4]); // isutcnt
+            data.extend_from_slice(&[0u8; 4]); // isstdcnt
+            data.extend_from_slice(&[0u8; 4]); // leapcnt
+            data.extend_from_slice(&[0u8; 4]); // timecnt
+            data.extend_from_slice(&[0, 0, 0, 1]); // typecnt
+            data.extend_from_slice(&[0, 0, 0, 4]); // charcnt
+            data.extend_from_slice(&[0, 0, 0, 0, 0, 0]); // utoff, isdst, designation index
+            data.extend_from_slice(b"+00\0");
+            data
+        }
+
+        // tzdata ships this footer for Africa/Casablanca and Africa/El_Aaiun: DST in
+        // effect all year, with an end time of 25:00 that is past the POSIX limit.
+        let mut bytes = data_block(b'2');
+        bytes.extend_from_slice(&data_block(b'2'));
+        bytes.extend_from_slice(b"\n<+00>0<+01>,0/0,J365/25\n");
+
+        let time_zone = TimeZone::from_tz_data(&bytes)?;
+
+        // DST is in effect all year, so the offset is +01:00 in January and in June.
+        assert_eq!(time_zone.find_local_time_type(1704067200)?.offset(), 3600);
+        assert_eq!(time_zone.find_local_time_type(1717200000)?.offset(), 3600);
+        Ok(())
+    }
 }

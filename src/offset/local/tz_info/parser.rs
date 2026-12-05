@@ -87,10 +87,24 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TimeZone, Error> {
 
             match tz_string.is_empty() {
                 true => None,
-                false => Some(TransitionRule::from_tz_string(
-                    tz_string.as_bytes(),
-                    state.header.version == Version::V3,
-                )?),
+                false => {
+                    let use_extensions = state.header.version == Version::V3;
+                    // tzdata ships version 2 files whose footer uses a TZ string extension
+                    // from RFC 8536 section 3.3.1, such as the year-round DST form
+                    // ",0/0,J365/25" with a 25:00 end time (Africa/Casablanca,
+                    // Africa/El_Aaiun). Such a file does not follow section 4, which asks
+                    // for version 3 when extensions are needed, so keep the version's own
+                    // syntax first and fall back to the extensions below version 3.
+                    Some(
+                        match TransitionRule::from_tz_string(tz_string.as_bytes(), use_extensions) {
+                            Ok(rule) => rule,
+                            Err(_) if !use_extensions => {
+                                TransitionRule::from_tz_string(tz_string.as_bytes(), true)?
+                            }
+                            Err(err) => return Err(err),
+                        },
+                    )
+                }
             }
         }
         None => None,
