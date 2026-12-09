@@ -1764,6 +1764,21 @@ impl<Tz: TimeZone> Sub<Months> for DateTime<Tz> {
     }
 }
 
+/// Subtract another `DateTime` from this one, returning the exact `TimeDelta` between them.
+///
+/// This is equivalent to [`DateTime::signed_duration_since`], and like that method it is total:
+/// it does not overflow or underflow, no matter how far apart the two instants are.
+///
+/// # Example
+///
+/// ```
+/// use chrono::{DateTime, Utc};
+///
+/// // Even the extremes of the representable range subtract without overflowing.
+/// let span = DateTime::<Utc>::MAX_UTC - DateTime::<Utc>::MIN_UTC;
+///
+/// assert_eq!(span.num_days(), 191_491_528);
+/// ```
 impl<Tz: TimeZone> Sub<DateTime<Tz>> for DateTime<Tz> {
     type Output = TimeDelta;
 
@@ -1773,6 +1788,9 @@ impl<Tz: TimeZone> Sub<DateTime<Tz>> for DateTime<Tz> {
     }
 }
 
+/// Subtract a reference to another `DateTime` from this one.
+///
+/// This behaves exactly like subtracting an owned [`DateTime`], and cannot overflow or underflow.
 impl<Tz: TimeZone> Sub<&DateTime<Tz>> for DateTime<Tz> {
     type Output = TimeDelta;
 
