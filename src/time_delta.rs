@@ -514,6 +514,26 @@ impl TimeDelta {
 
     /// The maximum possible `TimeDelta`: `i64::MAX` milliseconds.
     pub const MAX: Self = MAX;
+
+    /// Returns a formatter for this duration using compact days, hours, minutes,
+    /// and seconds, such as `10h26m` or `-1m0.25s`.
+    ///
+    /// Days always represent 24 hours. Zero components are omitted, and any
+    /// fractional seconds retain their precision up to nanoseconds. The zero
+    /// duration is displayed as `0s`.
+    ///
+    /// ```
+    /// # #[cfg(feature = "alloc")]
+    /// # {
+    /// use chrono::TimeDelta;
+    ///
+    /// let elapsed = TimeDelta::minutes(626);
+    /// assert_eq!(format!("{}", elapsed.display_compact()), "10h26m");
+    /// # }
+    /// ```
+    pub fn display_compact(&self) -> impl fmt::Display {
+        CompactTimeDelta(*self)
+    }
 }
 
 impl Neg for TimeDelta {
@@ -611,24 +631,48 @@ impl fmt::Display for TimeDelta {
 
         f.write_fmt(format_args!("T{}", abs.secs))?;
 
-        if abs.nanos > 0 {
-            // Count the number of significant digits, while removing all trailing zero's.
-            let mut figures = 9usize;
-            let mut fraction_digits = abs.nanos;
-            loop {
-                let div = fraction_digits / 10;
-                let last_digit = fraction_digits % 10;
-                if last_digit != 0 {
-                    break;
-                }
-                fraction_digits = div;
-                figures -= 1;
-            }
-            f.write_fmt(format_args!(".{fraction_digits:0figures$}"))?;
+        write_fraction(f, abs.nanos)?;
+        f.write_str("S")
+    }
+}
+
+struct CompactTimeDelta(TimeDelta);
+
+impl fmt::Display for CompactTimeDelta {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let duration = self.0.abs();
+        if self.0.secs < 0 {
+            f.write_str("-")?;
         }
-        f.write_str("S")?;
+
+        let mut seconds = duration.secs;
+        for (unit, suffix) in [(SECS_PER_DAY, 'd'), (SECS_PER_HOUR, 'h'), (SECS_PER_MINUTE, 'm')] {
+            let whole_units = seconds / unit;
+            if whole_units != 0 {
+                write!(f, "{whole_units}{suffix}")?;
+                seconds %= unit;
+            }
+        }
+
+        if seconds != 0 || duration.nanos != 0 || duration.is_zero() {
+            write!(f, "{seconds}")?;
+            write_fraction(f, duration.nanos)?;
+            f.write_str("s")?;
+        }
         Ok(())
     }
+}
+
+fn write_fraction(f: &mut fmt::Formatter, mut nanos: i32) -> fmt::Result {
+    if nanos == 0 {
+        return Ok(());
+    }
+    let mut digits = 9;
+    while nanos % 10 == 0 {
+        nanos /= 10;
+        digits -= 1;
+    }
+    write!(f, ".{nanos:0digits$}")
 }
 
 /// Represents error when converting `TimeDelta` to/from a standard library
@@ -1362,6 +1406,23 @@ mod tests {
             ),
             "PT86402.345S"
         );
+    }
+
+    #[test]
+    fn test_duration_display_compact() {
+        let days_and_seconds = TimeDelta::days(2) + TimeDelta::seconds(3);
+        let fractional_minute = TimeDelta::milliseconds(-60_250);
+        for (duration, expected) in [
+            (TimeDelta::zero(), "0s"),
+            (TimeDelta::minutes(626), "10h26m"),
+            (days_and_seconds, "2d3s"),
+            (fractional_minute, "-1m0.25s"),
+            (TimeDelta::nanoseconds(42), "0.000000042s"),
+            (TimeDelta::nanoseconds(-42), "-0.000000042s"),
+        ] {
+            assert_eq!(duration.display_compact().to_string(), expected);
+        }
+        assert_eq!(MIN.display_compact().to_string(), format!("-{}", MAX.display_compact()));
     }
 
     #[test]
