@@ -514,15 +514,23 @@ where
                         try_consume!(Ok((s.trim_start_matches(|c: char| !c.is_whitespace()), ())));
                     }
 
-                    &TimezoneOffsetColon
-                    | &TimezoneOffsetDoubleColon
-                    | &TimezoneOffsetTripleColon
-                    | &TimezoneOffset => {
+                    &TimezoneOffsetColon | &TimezoneOffsetDoubleColon | &TimezoneOffset => {
                         let offset = try_consume!(scan::timezone_offset(
                             s.trim_start(),
                             scan::colon_or_space,
                             false,
                             false,
+                            true,
+                        ));
+                        parsed.set_offset(i64::from(offset))?;
+                    }
+
+                    &TimezoneOffsetTripleColon => {
+                        let offset = try_consume!(scan::timezone_offset(
+                            s.trim_start(),
+                            |s| scan::colon_or_space(s).or(Ok(s)),
+                            false,
+                            true,
                             true,
                         ));
                         parsed.set_offset(i64::from(offset))?;
