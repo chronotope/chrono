@@ -858,6 +858,8 @@ fn test_datetime_rfc3339() {
     assert!(DateTime::parse_from_rfc3339(" 2015-02-18T23:59:60.234567+05:00").is_err());
     assert!(DateTime::parse_from_rfc3339("2015- 02-18T23:59:60.234567+05:00").is_err());
     assert!(DateTime::parse_from_rfc3339("2015-02-18T23:59:60.234567A+05:00").is_err());
+    assert!(DateTime::parse_from_rfc3339("3000-01-01T10:00:60.000Z").is_err());
+    assert!(DateTime::parse_from_rfc3339("2015-02-18T23:58:60.000Z").is_err());
 }
 
 #[test]

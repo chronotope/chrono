@@ -228,7 +228,8 @@ pub(crate) fn parse_rfc3339(mut s: &str) -> ParseResult<DateTime<FixedOffset>> {
 
     let sec = digit(fixed, 17)? * 10 + digit(fixed, 18)?;
     let (sec, extra_nanos) = match sec {
-        60 => (59, 1_000_000_000), // rfc3339 allows leap seconds
+        60 if min == 59 => (59, 1_000_000_000), // RFC 3339 leap seconds end a minute
+        60 => return Err(OUT_OF_RANGE),
         _ => (sec, 0),
     };
 
