@@ -379,13 +379,11 @@ impl TimeDelta {
     /// Add two `TimeDelta`s, returning `None` if overflow occurred.
     #[must_use]
     pub const fn checked_add(&self, rhs: &TimeDelta) -> Option<TimeDelta> {
-        // No overflow checks here because we stay comfortably within the range of an `i64`.
-        // Range checks happen in `TimeDelta::new`.
-        let mut secs = self.secs + rhs.secs;
+        let mut secs = try_opt!(self.secs.checked_add(rhs.secs));
         let mut nanos = self.nanos + rhs.nanos;
         if nanos >= NANOS_PER_SEC {
             nanos -= NANOS_PER_SEC;
-            secs += 1;
+            secs = try_opt!(secs.checked_add(1));
         }
         TimeDelta::new(secs, nanos as u32)
     }
@@ -393,13 +391,11 @@ impl TimeDelta {
     /// Subtract two `TimeDelta`s, returning `None` if overflow occurred.
     #[must_use]
     pub const fn checked_sub(&self, rhs: &TimeDelta) -> Option<TimeDelta> {
-        // No overflow checks here because we stay comfortably within the range of an `i64`.
-        // Range checks happen in `TimeDelta::new`.
-        let mut secs = self.secs - rhs.secs;
+        let mut secs = try_opt!(self.secs.checked_sub(rhs.secs));
         let mut nanos = self.nanos - rhs.nanos;
         if nanos < 0 {
             nanos += NANOS_PER_SEC;
-            secs -= 1;
+            secs = try_opt!(secs.checked_sub(1));
         }
         TimeDelta::new(secs, nanos as u32)
     }
@@ -1231,6 +1227,8 @@ mod tests {
         );
         assert!(milliseconds(-i64::MAX).checked_sub(&milliseconds(1)).is_none());
         assert!(milliseconds(-i64::MAX).checked_sub(&TimeDelta::nanoseconds(1)).is_none());
+        assert!(TimeDelta::MIN.checked_sub(&TimeDelta::MAX).is_none());
+        assert!(TimeDelta::MAX.checked_add(&TimeDelta::MAX).is_none());
 
         assert!(seconds(i64::MAX / 1000).checked_mul(2000).is_none());
         assert!(seconds(i64::MIN / 1000).checked_mul(2000).is_none());
