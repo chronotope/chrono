@@ -263,7 +263,7 @@ impl AlternateTime {
                     {
                         Ok(crate::MappedLocalTime::Single(self.dst))
                     } else if local_time >= dst_end_transition_end
-                        && local_time <= dst_end_transition_start
+                        && local_time < dst_end_transition_start
                     {
                         Ok(crate::MappedLocalTime::Ambiguous(self.std, self.dst))
                     } else {
@@ -275,7 +275,7 @@ impl AlternateTime {
                     if local_time < dst_end_transition_end {
                         Ok(crate::MappedLocalTime::Single(self.dst))
                     } else if local_time >= dst_end_transition_end
-                        && local_time <= dst_end_transition_start
+                        && local_time < dst_end_transition_start
                     {
                         Ok(crate::MappedLocalTime::Ambiguous(self.std, self.dst))
                     } else if local_time > dst_end_transition_end
@@ -300,7 +300,7 @@ impl AlternateTime {
                     if local_time < dst_start_transition_end {
                         Ok(crate::MappedLocalTime::Single(self.std))
                     } else if local_time >= dst_start_transition_end
-                        && local_time <= dst_start_transition_start
+                        && local_time < dst_start_transition_start
                     {
                         Ok(crate::MappedLocalTime::Ambiguous(self.dst, self.std))
                     } else if local_time > dst_start_transition_start
@@ -328,7 +328,7 @@ impl AlternateTime {
                     {
                         Ok(crate::MappedLocalTime::Single(self.std))
                     } else if local_time >= dst_start_transition_end
-                        && local_time <= dst_start_transition_start
+                        && local_time < dst_start_transition_start
                     {
                         Ok(crate::MappedLocalTime::Ambiguous(self.dst, self.std))
                     } else {
@@ -770,6 +770,7 @@ mod tests {
     use super::super::timezone::Transition;
     use super::super::{Error, TimeZone};
     use super::{AlternateTime, LocalTimeType, RuleDay, TransitionRule};
+    use crate::{NaiveDate, NaiveTime};
 
     #[test]
     fn test_quoted() -> Result<(), Error> {
@@ -824,6 +825,30 @@ mod tests {
             )?
             .into()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn test_fall_back_transition_end_is_not_ambiguous() -> Result<(), Error> {
+        let rule = TransitionRule::from_tz_string(b"CET-1CEST,M3.5.0,M10.5.0/3", false)?;
+        let TransitionRule::Alternate(rule) = rule else { unreachable!() };
+
+        let before = NaiveDate::from_ymd_opt(2026, 10, 25)
+            .unwrap()
+            .and_time(NaiveTime::from_hms_opt(2, 59, 59).unwrap());
+        assert!(matches!(
+            rule.find_local_time_type_from_local(before)?,
+            crate::MappedLocalTime::Ambiguous(..)
+        ));
+
+        let at_end = NaiveDate::from_ymd_opt(2026, 10, 25)
+            .unwrap()
+            .and_time(NaiveTime::from_hms_opt(3, 0, 0).unwrap());
+        assert!(matches!(
+            rule.find_local_time_type_from_local(at_end)?,
+            crate::MappedLocalTime::Single(local_time_type) if !local_time_type.is_dst()
+        ));
+
         Ok(())
     }
 
